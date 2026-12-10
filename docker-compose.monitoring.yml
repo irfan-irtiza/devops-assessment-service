@@ -1,0 +1,127 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: monitoring-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--storage.tsdb.retention.size=2GB"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    # No host ports exposed; reachable only on internal Docker networks
+    networks:
+      - observability_net
+      - monitoring_internal
+
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: monitoring-loki
+    restart: unless-stopped
+    command:
+      - "-config.file=/etc/loki/loki-config.yaml"
+    volumes:
+      - ./monitoring/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki_data:/loki
+    # No host ports exposed; reachable only on internal Docker network
+    networks:
+      - monitoring_internal
+
+  alloy:
+    image: grafana/alloy:v1.7.5
+    container_name: monitoring-alloy
+    restart: unless-stopped
+    command:
+      - "run"
+      - "--server.http.listen-addr=0.0.0.0:12345"
+      - "--storage.path=/var/lib/alloy/data"
+      - "/etc/alloy/config.alloy"
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Read-only Docker socket & container log paths required for Docker service discovery and stdout log tailing
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      - loki
+    networks:
+      - monitoring_internal
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.0
+    container_name: monitoring-node-exporter
+    restart: unless-stopped
+    # Host PID & network namespaces needed to collect accurate host CPU, process, and NIC metrics
+    pid: host
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      # Read-only mounts to inspect host kernel, sysfs, and mounted filesystems
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro,rslave
+    # No host ports exposed; scraped internally by Prometheus
+    networks:
+      - monitoring_internal
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    container_name: monitoring-cadvisor
+    restart: unless-stopped
+    # Privileged mode / cgroup access required by cAdvisor to read host container cgroup stats on Linux
+    privileged: true
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    volumes:
+      # Read-only host filesystem/cgroups + rw /var/lib/docker for container metadata
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    # No host ports exposed; scraped internally by Prometheus
+    networks:
+      - monitoring_internal
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: monitoring-grafana
+    restart: unless-stopped
+    # Only Grafana is exposed to the host
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?Run 'cp .env.example .env' or set GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Run 'cp .env.example .env' or set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - observability_net
+      - monitoring_internal
+
+volumes:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+
+networks:
+  observability_net:
+    name: observability_net
+    driver: bridge
+  monitoring_internal:
+    name: monitoring_internal
+    driver: bridge
+    internal: true

@@ -1,0 +1,8 @@
+{
+  "name": "devops-assessment-service",
+  "description": "Production-ready Node.js microservice with CI/CD, Terraform IaC, Kubernetes manifests, Prometheus/Grafana/Loki observability, and Linux health automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

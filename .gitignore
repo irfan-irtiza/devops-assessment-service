@@ -1,0 +1,53 @@
+# Node.js / Build artifacts
+node_modules/
+app/node_modules/
+build/
+dist/
+coverage/
+app/coverage/
+.DS_Store
+
+# Logs & generated health reports
+*.log
+npm-debug.log*
+health_log.txt
+health_log.txt.*
+scripts/health_log.txt*
+
+# Environment files (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# Terraform state, local cache, and secret variable overrides
+.terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+terraform.tfvars
+terraform.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json
+*.secret.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Kubernetes local secret files (keep templates/examples)
+k8s/*secret*.yaml
+!k8s/secret.example.yaml
+!k8s/*secret*.example.yaml
+
+# Local tooling / session artifacts (not part of the submission)
+.aistudio/
+.freebuff/
+.cloud-attachments/
+
+# Docker / OS artifacts
+*.pid
+*.seed
+*.pem
+*.key

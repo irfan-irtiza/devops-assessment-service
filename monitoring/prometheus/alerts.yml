@@ -1,0 +1,75 @@
+groups:
+  - name: devops_assessment_alerts
+    rules:
+      # 1. App instance unreachable for 1 minute (4 consecutive failed 15s scrapes)
+      - alert: AppInstanceDown
+        expr: up{job="devops-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Application instance {{ $labels.instance }} is down"
+          description: "Prometheus failed to scrape /metrics from {{ $labels.instance }} for more than 1 minute."
+
+      # 2. HTTP error rate exceeds 5% sustained for 2 minutes (avoids transient 1-scrape spikes)
+      - alert: HighHttpErrorRate
+        expr: |
+          (
+            sum(rate(http_errors_total[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 1e-6)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High HTTP error rate (> 5%)"
+          description: "HTTP error ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      # 3. Host filesystem disk usage > 80% sustained for 5 minutes (early warning before disk full)
+      - alert: HostDiskUsageHigh
+        expr: |
+          (
+            1 - (
+              node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}
+              /
+              node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}
+            )
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host disk usage above 80% on {{ $labels.mountpoint }}"
+          description: "Filesystem {{ $labels.device }} mounted at {{ $labels.mountpoint }} is {{ $value | printf \"%.1f\" }}% full."
+
+      # 4. Container working-set memory exceeds 85% of configured limit for 3 minutes (prevents OOMKill)
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          (
+            container_memory_working_set_bytes{name!=""}
+            /
+            container_spec_memory_limit_bytes{name!=""}
+          ) > 0.85
+          and
+          container_spec_memory_limit_bytes{name!=""} > 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} memory usage near limit (> 85%)"
+          description: "Container {{ $labels.name }} is using {{ $value | humanizePercentage }} of its memory limit."
+
+      # 5. p95 HTTP request latency exceeds 500ms sustained for 3 minutes
+      - alert: HighRequestLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 0.5
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High p95 HTTP latency (> 500ms)"
+          description: "95th percentile request latency is {{ $value | printf \"%.3f\" }}s over the last 5 minutes."

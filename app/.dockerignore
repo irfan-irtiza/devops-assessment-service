@@ -1,0 +1,13 @@
+node_modules/
+coverage/
+tests/
+.env
+.env.*
+*.log
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+eslint.config.js
+vitest.config.js
+README.md

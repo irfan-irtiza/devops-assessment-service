@@ -1,0 +1,15 @@
+[Unit]
+Description=DevOps Assessment System Health Check
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/mkdir -p /var/log/devops-system-health
+ExecStart=/opt/devops-assessment/scripts/system_health.sh --cpu 80 --mem 80 --disk 80 --log-file /var/log/devops-system-health/health_log.txt
+SuccessExitStatus=0 1 2
+StandardOutput=journal
+StandardError=journal
+ProtectSystem=strict
+ReadWritePaths=/var/log/devops-system-health
+NoNewPrivileges=true
+PrivateTmp=true

@@ -1,0 +1,6 @@
+# Run system health check every 5 minutes and log to /var/log/devops-system-health/health_log.txt
+# Install with: sudo cp scripts/cron/system-health.cron /etc/cron.d/devops-system-health
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+*/5 * * * * root mkdir -p /var/log/devops-system-health && /opt/devops-assessment/scripts/system_health.sh --cpu 80 --mem 80 --disk 80 --log-file /var/log/devops-system-health/health_log.txt >/dev/null 2>&1

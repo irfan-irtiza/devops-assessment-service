@@ -1,0 +1,69 @@
+// Discover running Docker containers and extract low-cardinality metadata labels
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+}
+
+discovery.relabel "docker_labels" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container_name"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+}
+
+loki.source.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.docker.containers.targets
+  forward_to       = [loki.process.app_json_logs.receiver]
+  relabel_rules    = discovery.relabel.docker_labels.rules
+  refresh_interval = "5s"
+}
+
+// Parse Pino JSON logs from the app container and promote ONLY low-cardinality
+// fields (`level`, `path`) as indexed Loki labels.
+loki.process "app_json_logs" {
+  stage.match {
+    selector = "{compose_service=\"app\"}"
+
+    stage.json {
+      expressions = {
+        level     = "level",
+        path      = "path",
+        timestamp = "timestamp",
+      }
+    }
+
+    stage.timestamp {
+      source = "timestamp"
+      format = "RFC3339Nano"
+    }
+
+    stage.labels {
+      values = {
+        level = "",
+        path  = "",
+      }
+    }
+  }
+
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
