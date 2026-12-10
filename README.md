@@ -53,6 +53,14 @@ Grafana is at `http://localhost:3000`. Log in with `GRAFANA_ADMIN_USER` and `GRA
 2. **Host System Metrics (Node Exporter)** — CPU, memory, disk, network.
 3. **Container Resource Usage (cAdvisor)** — per-container CPU, memory, and memory against the configured limit.
 
+Grafana stores the admin password in the `grafana_data` volume on its first start. If you change `GRAFANA_ADMIN_PASSWORD` in `.env` later, the old password still applies. Set the new one with:
+
+```bash
+source .env
+docker exec -w /usr/share/grafana/bin monitoring-grafana \
+  grafana cli --homepath /usr/share/grafana admin reset-admin-password "$GRAFANA_ADMIN_PASSWORD"
+```
+
 Only Grafana is published to the host. Prometheus, Loki, Alloy, Node Exporter and cAdvisor stay on the internal Docker networks. To query Prometheus without exposing it, use **Grafana → Explore → Prometheus**, for example `up{job="devops-app"}` or `ALERTS`. Same for logs: **Explore → Loki**, query `{compose_service="app"} | json`.
 
 Stop the stack:
