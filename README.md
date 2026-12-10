@@ -63,13 +63,19 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml down
 
 ### Dashboard screenshots
 
-Docker was not available on the preparation machine, so the three screenshots still have to be taken after the first `docker compose up`. Save them under `docs/images/` with these names, then add an image link for each one to this section:
+![Application dashboard with request rate, error rate, latency quantiles and Loki logs](docs/images/application-dashboard.png)
+
+*Application dashboard. The preparation machine had no Docker, so this capture comes from the same components running as native processes: the service, Prometheus 3.2.1, Loki 3.4.2 and Grafana 11.5.2, using the repository's own `monitoring/prometheus/alerts.yml`, provisioning files and dashboard JSON. Prometheus scraped the service directly. The log lines are the service's real stdout, pushed to Loki with the `level` and `path` labels the Alloy config creates, because Alloy's Docker discovery needs a Docker socket. Error traffic in this capture is a deliberate low rate of 404s.*
+
+The Host and Containers dashboards need Node Exporter and cAdvisor, which only run as containers, so they have no capture yet. After `docker compose up`, take all three and still save them as:
 
 | Dashboard | File to save |
 | :--- | :--- |
-| Application Overview & Logs | `docs/images/application-dashboard.png` |
+| Application Overview & Logs | `docs/images/application-dashboard.png` (replace the file above) |
 | Host System Metrics | `docs/images/host-dashboard.png` |
 | Container Resource Usage | `docs/images/containers-dashboard.png` |
+
+Then add an image link for the two new files next to the existing one.
 
 **Walkthrough — "an error spike appears on the Application dashboard, how do you find the cause?"**
 
@@ -96,7 +102,17 @@ docker build -t devops-assessment-app:1.0.0 ./app
 docker images devops-assessment-app:1.0.0 --format '{{.Size}}'
 ```
 
-**Final image size:** measured on your machine with the command above — Docker was not available on the machine where this repository was prepared, so no number is claimed here. The base `node:22.14.0-alpine3.21` is about 130 MB, and the production `node_modules` for this service is 11 MB.
+**Image size.** Docker was not available on the machine where this repository was prepared, so the image was not built there. The numbers below were measured without Docker: the base layers come from the Docker Hub manifest and their tar headers, the application sizes from `npm ci --omit=dev` and the source tree.
+
+| Part | Size |
+| :--- | :--- |
+| `node:22.14.0-alpine3.21`, 4 layers, uncompressed | 150.5 MiB |
+| The same layers as stored compressed in a registry | 52.7 MiB |
+| `node_modules` from `npm ci --omit=dev` | 11 MiB |
+| `package.json` and `src/` | 0.02 MiB |
+| **Expected size reported by `docker images`** | **about 162 MB** |
+
+Replace the last row with the real figure from the command above once the image is built.
 
 ## 3. Tests and linting
 
@@ -356,13 +372,17 @@ $ stdout, one JSON object per line
 {"level":"warn","timestamp":"2026-12-10T20:08:48.985Z","environment":"development","version":"1.0.0","method":"GET","path":"/unmatched","request_path":"/nope","status_code":404,"latency_ms":0.493,"message":"request returned client error"}
 ```
 
-- `bash -n scripts/system_health.sh` clean, script ran and returned exit code `1` with a `[WARNING]` line when a disk was above the default threshold.
+- `bash -n scripts/system_health.sh` clean, script ran and returned exit code `1` with a `[WARNING]` line when a disk was above the default threshold. ShellCheck is enforced in CI; it is not installed on this machine.
 - hadolint 2.12.0 on `app/Dockerfile`: no findings.
 - Terraform 1.9.8: `fmt -check -recursive` clean, `init -backend=false` and `validate` report the configuration as valid.
 - kubeconform 0.6.7 with Kubernetes 1.30 schemas: 8 manifests valid.
 - actionlint 1.7.7 on both workflows: no findings.
+- `promtool check rules monitoring/prometheus/alerts.yml`: `SUCCESS: 5 rules found`.
+- Prometheus 3.2.1 started with that scrape config and alert file: target `devops-app` reported `up = 1`, `http_requests_total` arrived with `method`, `path` and `status_code` labels, and the error-ratio expression returned a number instead of `NaN`.
+- Grafana 11.5.2 started with the repository's provisioning directory: both data sources and all three dashboards were loaded from files, and the Application dashboard rendered live metrics and the Loki log panel (the screenshot in section 1).
+- Base image layers measured from the Docker Hub manifest: 150.5 MiB uncompressed, which with the application files gives the expected image size in section 2.
 
-Not run here, because Docker, an AWS account and a Kubernetes cluster were not available: `docker build` and the image size, the full Compose stack and the Grafana screenshots, `terraform apply`, and the `kubectl` rollout. The README marks where that output goes.
+Not run here, because Docker, an AWS account and a Kubernetes cluster were not available: `docker build` and the real image size, the full Compose stack (so no Host or Containers dashboard capture), `terraform apply`, and the `kubectl` rollout. The README marks where that output goes.
 
 ## 14. What I would improve with more time
 
