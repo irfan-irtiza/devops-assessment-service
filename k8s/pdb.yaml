@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: devops-app
+  labels:
+    app: devops-app
+spec:
+  # Rolling updates already keep maxUnavailable at 0. This budget covers the
+  # other case: a node drain or cluster upgrade must not take both Pods down.
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: devops-app
