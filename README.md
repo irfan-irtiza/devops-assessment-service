@@ -238,7 +238,7 @@ Paste the terminal output of those commands below when you run them:
 
 `.github/workflows/main.yml`, on push to `main`: verify, then build and push `linux/amd64` and `linux/arm64` with Buildx and GitHub Actions layer caching, tagged `v<version>-<sha7>` and `v<version>`. Then deploy over AWS SSM, poll `/health` for up to 60 seconds, and roll back to the previous image if the smoke test fails.
 
-Configure these in **Settings → Secrets and variables → Actions**. No credential is in the repository.
+Configure these in **Settings → Secrets and variables → Actions**. No credential is in the repository. Until `AWS_REGION` exists as a repository variable, the build and deploy jobs skip, so the workflow stays green on a fresh clone.
 
 | Type | Name | Source |
 | :--- | :--- | :--- |

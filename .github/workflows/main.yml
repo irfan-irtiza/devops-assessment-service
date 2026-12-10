@@ -43,6 +43,9 @@ jobs:
     name: Build Multi-Arch Image & Push to ECR
     runs-on: ubuntu-latest
     needs: verify
+    # Skip while the repository has no AWS setup. Secrets cannot be read in a
+    # job condition, so the presence of the AWS_REGION variable is the switch.
+    if: vars.AWS_REGION != ''
     timeout-minutes: 20
     outputs:
       image_uri: ${{ steps.meta.outputs.image_uri }}
@@ -105,6 +108,7 @@ jobs:
     name: Deploy to EC2 via AWS SSM & Smoke Test
     runs-on: ubuntu-latest
     needs: build-and-push
+    if: vars.AWS_REGION != ''
     timeout-minutes: 15
     environment: ${{ vars.DEPLOY_ENVIRONMENT || 'production' }}
     steps:
