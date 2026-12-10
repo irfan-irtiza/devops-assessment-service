@@ -138,10 +138,8 @@ docker images devops-assessment-app:1.0.0 --format '{{.Repository}}:{{.Tag}} {{.
 | Item | Value |
 | :--- | :--- |
 | Base image | `node:22.14.0-alpine3.21` (pinned tag) |
-| Final image size | Not measured in this repository snapshot (Docker was not available on the author's machine). Expected range: **~135–150 MB**. Paste the output of the command above here after your first build. |
-| User | `10001:10001` (non-root) |
-| Healthcheck | Node `fetch` against `/health`, 30s interval |
-| OCI labels | `title`, `description`, `version`, `revision`, `created`, `base.name` |
+| Runtime user | `10001:10001` (non-root) |
+| Final image size | Not measured in this repository snapshot (Docker was not available on the author's machine). Expected range: **~135–150 MB**. Paste the command output above here after your first build. |
 
 ### 3. Run Unit Tests & Linter
 
