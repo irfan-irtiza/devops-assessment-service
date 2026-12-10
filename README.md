@@ -34,7 +34,7 @@ A modular, security-hardened DevOps platform for a containerized Node.js Express
 flowchart LR
     Dev[Developer Push / PR] --> PR{Pull Request CI}
     PR -->|ESLint + Vitest + Coverage| Gate1[Code Quality Gate]
-    PR -->|Hadolint + ShellCheck| Gate2[Infra Lint Gate]
+    PR -->|Hadolint + ShellCheck + Terraform fmt/validate| Gate2[Infra Lint Gate]
     Gate1 & Gate2 --> Trivy[Docker Build + Trivy CRITICAL Scan]
 
     Dev -->|Merge to main| MainCD[Main Branch Workflow]
@@ -401,7 +401,7 @@ The repository ships the code for every step. The evidence below needs a machine
 - **Zero static AWS keys**: GitHub Actions uses OIDC; EC2 uses an IAM Instance Profile scoped to a single ECR repository and CloudWatch Log Group.
 - **Zero public SSH**: EC2 security group exposes only application port `8080`; management and deployments run over encrypted AWS Systems Manager (SSM). IMDSv2 is enforced (`http_tokens = "required"`) and EBS volumes are encrypted.
 - **Container least privilege**: Non-root UID `10001`, `readOnlyRootFilesystem: true` (Compose & K8s), `cap_drop: [ALL]`, `no-new-privileges: true`, and `x-powered-by` disabled.
-- **Supply chain & pipeline gates**: Pinned base/monitoring versions, `npm ci --omit=dev --ignore-scripts`, Hadolint, ShellCheck, and Trivy scanning failing on `CRITICAL` CVEs.
+- **Supply chain & pipeline gates**: Pinned base/monitoring versions, `npm ci --omit=dev --ignore-scripts`, Hadolint, ShellCheck, `terraform fmt -check` and `terraform validate` on every PR, and Trivy scanning failing on `CRITICAL` CVEs.
 - **Network isolation**: Monitoring backends have no published host ports; only Grafana (`:3000`) and the app (`:8080`) are exposed.
 
 ---
@@ -425,7 +425,7 @@ The repository ships the code for every step. The evidence below needs a machine
 - Add a reverse proxy / TLS termination layer (Caddy or ALB + ACM) in front of both the application and Grafana with SSO/OAuth authentication.
 - Integrate **Prometheus Alertmanager** with Slack/PagerDuty routing and inhibition rules.
 - Add automated Kubernetes integration tests in CI using `kind` + `kubeconform` + `k6` load testing to exercise HPA scaling and `kubectl rollout undo`.
-- Add Terraform static security scanning (`tfsec` / `checkov` / `terraform validate`) to the PR CI workflow.
+- Add Terraform static security scanning (`tfsec` / `checkov`) to the PR CI workflow (format and validation checks are already there).
 
 ---
 
