@@ -63,19 +63,19 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml down
 
 ### Dashboard screenshots
 
+All three captures come from the stacked commands above: the seven containers running on Docker 29.10.1 (Windows 11, WSL2), about six generated requests per second, dashboards loaded from `monitoring/grafana/dashboards/`.
+
 ![Application dashboard with request rate, error rate, latency quantiles and Loki logs](docs/images/application-dashboard.png)
 
-*Application dashboard. The preparation machine had no Docker, so this capture comes from the same components running as native processes: the service, Prometheus 3.2.1, Loki 3.4.2 and Grafana 11.5.2, using the repository's own `monitoring/prometheus/alerts.yml`, provisioning files and dashboard JSON. Prometheus scraped the service directly. The log lines are the service's real stdout, pushed to Loki with the `level` and `path` labels the Alloy config creates, because Alloy's Docker discovery needs a Docker socket. Error traffic in this capture is a deliberate low rate of 404s.*
+*Application Overview & Logs. Prometheus scraped `app:8080`, and the log panel reads the container's stdout from Loki, which Alloy tails through the Docker socket.*
 
-The Host and Containers dashboards need Node Exporter and cAdvisor, which only run as containers, so they have no capture yet. After `docker compose up`, take all three and still save them as:
+![Host dashboard with CPU, memory, disk and network panels](docs/images/host-dashboard.png)
 
-| Dashboard | File to save |
-| :--- | :--- |
-| Application Overview & Logs | `docs/images/application-dashboard.png` (replace the file above) |
-| Host System Metrics | `docs/images/host-dashboard.png` |
-| Container Resource Usage | `docs/images/containers-dashboard.png` |
+*Host System Metrics. This is the Linux VM that runs the containers, not the Windows desktop. The root disk reads 100% because Docker Desktop's disk image is allocated in full.*
 
-Then add an image link for the two new files next to the existing one.
+![Container dashboard with per-container CPU, memory and limit usage](docs/images/containers-dashboard.png)
+
+*Container Resource Usage. One line per container; `app` is flat at a few percent of one core while the generated traffic runs.*
 
 **Walkthrough — "an error spike appears on the Application dashboard, how do you find the cause?"**
 
@@ -102,17 +102,16 @@ docker build -t devops-assessment-app:1.0.0 ./app
 docker images devops-assessment-app:1.0.0 --format '{{.Size}}'
 ```
 
-**Image size.** Docker was not available on the machine where this repository was prepared, so the image was not built there. The numbers below were measured without Docker: the base layers come from the Docker Hub manifest and their tar headers, the application sizes from `npm ci --omit=dev` and the source tree.
+**Image size**, measured from the build above (Docker 29.10.1, linux/amd64):
 
-| Part | Size |
+| Measurement | Value |
 | :--- | :--- |
-| `node:22.14.0-alpine3.21`, 4 layers, uncompressed | 150.5 MiB |
-| The same layers as stored compressed in a registry | 52.7 MiB |
-| `node_modules` from `npm ci --omit=dev` | 11 MiB |
-| `package.json` and `src/` | 0.02 MiB |
-| **Expected size reported by `docker images`** | **about 162 MB** |
+| `docker images` size, uncompressed | 165 MB (164,959,128 bytes, 9 layers) |
+| `docker save | gzip -9`, which is roughly what a registry stores | 55.8 MB |
+| `node_modules` inside the image (`npm ci --omit=dev`) | 12.2 MB |
+| `src/` | 24 KB |
 
-Replace the last row with the real figure from the command above once the image is built.
+The base image is 150.5 MiB of that, so the service itself adds about 12 MB. Almost all of the rest is the Node runtime and its bundled npm.
 
 ## 3. Tests and linting
 
@@ -232,11 +231,52 @@ kubectl rollout undo deployment/devops-app
 kubectl rollout status deployment/devops-app
 ```
 
-Paste the terminal output of those commands below when you run them:
+Output from this run on kind v0.27.0 (Kubernetes v1.32.2). The host port 8080 was taken by the Compose app, so the cluster used 18080 instead of the mapping in `k8s/kind-config.yaml`:
 
 ```text
-(rollout status / history / undo output)
+$ kubectl apply -k k8s/
+configmap/devops-app-config created
+service/devops-app created
+deployment.apps/devops-app created
+poddisruptionbudget.policy/devops-app created
+horizontalpodautoscaler.autoscaling/devops-app created
+ingress.networking.k8s.io/devops-app created
+networkpolicy.networking.k8s.io/devops-app created
+
+$ kubectl rollout status deployment/devops-app
+deployment "devops-app" successfully rolled out
+
+$ kubectl port-forward svc/devops-app 18099:80 &
+$ curl -s http://localhost:18099/health
+{"status":"healthy","version":"1.0.0","environment":"kubernetes","uptime_seconds":33}
+$ curl -s http://localhost:18099/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+
+$ kubectl set image deployment/devops-app devops-app=devops-assessment-app:1.1.0
+$ kubectl set env deployment/devops-app APP_VERSION=1.1.0
+deployment.apps/devops-app image updated
+deployment.apps/devops-app env updated
+
+$ kubectl rollout status deployment/devops-app
+Waiting for deployment "devops-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-app" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-app" successfully rolled out
+
+$ kubectl rollout history deployment/devops-app
+deployment.apps/devops-app 
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+3         <none>
+
+$ kubectl rollout undo deployment/devops-app
+deployment.apps/devops-app rolled back
+
+$ kubectl rollout status deployment/devops-app
+deployment "devops-app" successfully rolled out
 ```
+
+At every step both replicas stayed `1/1 Running`; the old Pod was only terminated after the new one passed its readiness probe.
 
 **What would change on EKS:** an ingress controller behind an AWS load balancer with ACM certificates, External Secrets Operator pulling from Secrets Manager instead of a hand-made Secret, EKS Pod Identity instead of instance profiles, Karpenter or the cluster autoscaler instead of fixed node groups, and NetworkPolicies enforced by the VPC CNI.
 
@@ -318,6 +358,7 @@ flowchart LR
 - **Alert thresholds.** `AppInstanceDown` at `up == 0` for 1 minute tolerates one missed scrape. Error rate above 5% for 2 minutes ignores single 4xx blips. Disk above 80% for 5 minutes leaves time to prune images. Container memory above 85% of the limit for 3 minutes catches leaks before the OOM killer. p95 above 500 ms for 3 minutes catches event-loop stalls.
 - **Host access for the exporters.** Node Exporter runs with `pid: host` and read-only `/proc`, `/sys` and `/` mounts; cAdvisor needs `privileged` and the cgroup paths; Alloy reads the Docker socket read-only. All three stay on the internal network with no published port.
 - **Alerts are pulled, not pushed.** The rules live in Prometheus and are visible in Grafana; Alertmanager routing is listed as a follow-up.
+- **Two changes for Docker Desktop.** cAdvisor runs with `cgroup: host`, because on cgroup v2 it otherwise sees only its own cgroup and exports no per-container metrics. The Node Exporter root mount uses `:ro` without `:rslave`, which Docker Desktop rejects; `:ro` is enough for the filesystem panels. The same Prometheus config also derives the `name` label from the compose service name, because cAdvisor 0.5x stopped exporting it and the dashboards group by it.
 
 ## 10. Deployment and rollback
 
@@ -348,7 +389,7 @@ On Kubernetes the same idea is handled by the rollout itself: `maxUnavailable: 0
 
 ## 13. What was verified here, and what was not
 
-Run on the machine where this repository was prepared (Windows, Node 24; the app targets Node 22):
+Run on the preparation machine (Windows 11, Node 24, Docker 29.10.1 on WSL2; the app targets Node 22):
 
 - `npm run lint` and `npm run test:coverage` in `app/`: clean, 8 tests, 98.86% statements.
 - The service started from the production file set and answered `/`, `/health` and `/metrics`. Real output:
@@ -378,11 +419,16 @@ $ stdout, one JSON object per line
 - kubeconform 0.6.7 with Kubernetes 1.30 schemas: 8 manifests valid.
 - actionlint 1.7.7 on both workflows: no findings.
 - `promtool check rules monitoring/prometheus/alerts.yml`: `SUCCESS: 5 rules found`.
-- Prometheus 3.2.1 started with that scrape config and alert file: target `devops-app` reported `up = 1`, `http_requests_total` arrived with `method`, `path` and `status_code` labels, and the error-ratio expression returned a number instead of `NaN`.
-- Grafana 11.5.2 started with the repository's provisioning directory: both data sources and all three dashboards were loaded from files, and the Application dashboard rendered live metrics and the Loki log panel (the screenshot in section 1).
-- Base image layers measured from the Docker Hub manifest: 150.5 MiB uncompressed, which with the application files gives the expected image size in section 2.
+- Prometheus 3.2.1 loaded that scrape config and alert file: `http_requests_total` arrived with `method`, `path` and `status_code` labels, and the error-ratio expression returned a number instead of `NaN`.
+- Base image layers measured from the Docker Hub manifest: 150.5 MiB uncompressed, which agrees with the built image in section 2.
+- `docker build -t devops-assessment-app:1.0.0 ./app` completed; `docker images` reports 165 MB and `docker save | gzip -9` gives 55.8 MB.
+- `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build` brought up all seven containers. `devops-app` reported healthy, and `/` and `/health` returned `200` on port 8080.
+- Prometheus scraped four targets with `up = 1`: itself, `devops-app`, `node-exporter` and `cadvisor`. Loki received logs from every container, including the service's JSON lines through Alloy's Docker socket.
+- Grafana loaded both data sources and all three dashboards from the repository files. The three screenshots in section 1 come from that run.
 
-Not run here, because Docker, an AWS account and a Kubernetes cluster were not available: `docker build` and the real image size, the full Compose stack (so no Host or Containers dashboard capture), `terraform apply`, and the `kubectl` rollout. The README marks where that output goes.
+- kind v0.27.0 with Kubernetes v1.32.2: `kubectl apply -k k8s/` created all seven objects, both replicas reached `1/1 Running`, and the Service answered `200` through a port-forward. The 1.1.0 rollout and the `kubectl rollout undo` after it both completed without a failed Pod. The output is in section 6.
+
+Not run here, because this machine has no AWS account: `terraform apply` and the SSM deploy. The build and deploy jobs in `main.yml` skip until the AWS variables exist, so the CI run stays green. The README marks where that output goes.
 
 ## 14. What I would improve with more time
 

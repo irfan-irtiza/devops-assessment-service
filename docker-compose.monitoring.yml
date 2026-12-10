@@ -65,7 +65,7 @@ services:
       # Read-only mounts to inspect host kernel, sysfs, and mounted filesystems
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - /:/rootfs:ro,rslave
+      - /:/rootfs:ro
     # No host ports exposed; scraped internally by Prometheus
     networks:
       - monitoring_internal
@@ -76,6 +76,8 @@ services:
     restart: unless-stopped
     # Privileged mode / cgroup access required by cAdvisor to read host container cgroup stats on Linux
     privileged: true
+    # Host cgroup namespace. Without it cAdvisor sees only its own cgroup on cgroup v2 and reports no per-container data.
+    cgroup: host
     devices:
       - /dev/kmsg:/dev/kmsg
     volumes:
